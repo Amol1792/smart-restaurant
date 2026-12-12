@@ -45,3 +45,4 @@ npm run dev                    # http://localhost:3000
 - Guests can only call `place_order` / `get_table_orders` (they need the table's secret `k` token from the QR code). Prices are read from the database, not from the browser.
 - Staff tables are protected by Row Level Security; status changes go through `set_order_status`, which checks the role (kitchen can only do approved→preparing→ready, waiter only ready→served).
 - Need to change table count? Add rows to `restaurant_tables`; to rotate a leaked QR token: `update restaurant_tables set token = encode(gen_random_bytes(8),'hex') where number = 3;` then reprint.
+"# smart-restaurant" 
