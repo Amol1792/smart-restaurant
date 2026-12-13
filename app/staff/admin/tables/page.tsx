@@ -1,13 +1,12 @@
-import { requireRole } from "@/lib/auth";
-import StaffHeader from "@/components/staff-header";
+import StaffShell from "@/components/staff-shell";
 import TablesManager from "@/components/tables-manager";
+import { getSettings } from "@/lib/settings";
 
-export default async function TablesPage() {
-  const { role, email } = await requireRole(["admin"]);
+export default async function Page() {
+  const settings = await getSettings();
   return (
-    <>
-      <StaffHeader role={role} email={email} />
-      <TablesManager />
-    </>
+    <StaffShell allow={["admin"]}>
+      <TablesManager taxPercent={settings.tax_percent} />
+    </StaffShell>
   );
 }

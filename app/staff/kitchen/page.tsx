@@ -1,13 +1,10 @@
-import { requireRole } from "@/lib/auth";
-import StaffHeader from "@/components/staff-header";
+import StaffShell from "@/components/staff-shell";
 import StaffBoard from "@/components/staff-board";
 
-export default async function KitchenPage() {
-  const { role, email } = await requireRole(["kitchen", "admin"]);
+export default function Page() {
   return (
-    <>
-      <StaffHeader role={role} email={email} />
+    <StaffShell allow={["kitchen","admin"]}>
       <StaffBoard mode="kitchen" />
-    </>
+    </StaffShell>
   );
 }

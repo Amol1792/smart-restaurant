@@ -1,42 +1,93 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
-import { Minus, Plus, ShoppingBag } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Check, Minus, Phone, Plus, ShoppingBag, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { usePolling } from "@/lib/use-polling";
-import { STATUS_COLOR, STATUS_LABEL, money, type OrderStatus } from "@/lib/utils";
+import { STATUS_COLOR, STATUS_LABEL, type OrderStatus } from "@/lib/utils";
+import type { MenuItem, Settings } from "@/lib/types";
+import Brand from "@/components/brand";
+import MenuList from "@/components/menu-list";
 
-type MenuItem = { id: string; name: string; description: string | null; price: number; category: string };
 type MyOrder = {
   id: string;
   status: OrderStatus;
-  note: string | null;
   created_at: string;
-  items: { name: string; price: number; qty: number }[];
+  items: { name: string; qty: number; status: "active" | "rejected" }[];
 };
 
-export default function CustomerOrder({ table, token, menu }: { table: number; token: string; menu: MenuItem[] }) {
+const STEPS: { key: OrderStatus[]; label: string }[] = [
+  { key: ["pending"], label: "Received" },
+  { key: ["approved"], label: "Confirmed" },
+  { key: ["preparing"], label: "Cooking" },
+  { key: ["ready"], label: "On its way" },
+  { key: ["served"], label: "Served" },
+];
+
+function Progress({ status }: { status: OrderStatus }) {
+  if (status === "rejected") return null;
+  const current = STEPS.findIndex((s) => s.key.includes(status));
+  return (
+    <div className="flex items-center gap-1 pt-1" aria-label={`Status: ${STATUS_LABEL[status]}`}>
+      {STEPS.map((s, i) => (
+        <div key={s.label} className="flex-1">
+          <div className={`h-1.5 rounded-full ${i <= current ? "bg-orange-500" : "bg-stone-200"}`} />
+          <p className={`mt-1 text-[10px] text-center ${i === current ? "font-semibold text-orange-600" : "text-stone-400"}`}>
+            {s.label}
+          </p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function readSaved(key: string) {
+  try {
+    return localStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export default function CustomerOrder({
+  table,
+  token,
+  menu,
+  settings,
+}: {
+  table: number;
+  token: string;
+  menu: MenuItem[];
+  settings: Settings;
+}) {
   const [cart, setCart] = useState<Record<string, number>>({});
   const [note, setNote] = useState("");
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [sheet, setSheet] = useState(false);
   const [orders, setOrders] = useState<MyOrder[]>([]);
-  const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
+
+  // remember name/phone on this phone so re-orders need no typing
+  useEffect(() => {
+    // localStorage only exists in the browser, so it must be read after the first render
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setName(readSaved("sr_name"));
+    setPhone(readSaved("sr_phone"));
+  }, []);
 
   const load = useCallback(async () => {
     const { data, error } = await createClient().rpc("get_table_orders", { p_table: table, p_token: token });
     if (error) return setError(error.message);
     setOrders(data.orders ?? []);
-    setTotal(Number(data.total ?? 0));
   }, [table, token]);
 
   usePolling(load, 5000);
 
-  const categories = useMemo(() => Array.from(new Set(menu.map((m) => m.category))), [menu]);
-  const cartLines = menu.filter((m) => cart[m.id] > 0);
-  const cartCount = cartLines.reduce((a, m) => a + cart[m.id], 0);
-  const cartTotal = cartLines.reduce((a, m) => a + cart[m.id] * Number(m.price), 0);
+  const lines = menu.filter((m) => cart[m.id] > 0);
+  const count = lines.reduce((a, m) => a + cart[m.id], 0);
 
   const setQty = (id: string, delta: number) =>
     setCart((c) => {
@@ -50,113 +101,129 @@ export default function CustomerOrder({ table, token, menu }: { table: number; t
   async function placeOrder() {
     setPlacing(true);
     setError(null);
-    const items = cartLines.map((m) => ({ id: m.id, qty: cart[m.id] }));
     const { error } = await createClient().rpc("place_order", {
       p_table: table,
       p_token: token,
-      p_items: items,
+      p_items: lines.map((m) => ({ id: m.id, qty: cart[m.id] })),
       p_note: note,
+      p_phone: phone,
+      p_name: name,
     });
     setPlacing(false);
     if (error) return setError(error.message);
+    try {
+      localStorage.setItem("sr_name", name);
+      localStorage.setItem("sr_phone", phone);
+    } catch {}
     setCart({});
     setNote("");
-    setFlash("Order sent! The restaurant will confirm it shortly.");
-    setTimeout(() => setFlash(null), 5000);
+    setSheet(false);
+    setFlash("Order sent! We'll confirm it in a moment.");
+    setTimeout(() => setFlash(null), 6000);
     load();
   }
 
   return (
-    <main className="max-w-xl mx-auto pb-40">
-      <header className="sticky top-0 bg-white/90 backdrop-blur border-b px-4 py-3 z-10">
-        <h1 className="text-xl font-bold">Table {table}</h1>
-        <p className="text-xs text-stone-500">Pick your dishes and send as many orders as you like.</p>
+    <main className="max-w-xl mx-auto pb-32 min-h-screen">
+      <header className="sticky top-0 z-10 bg-white/95 backdrop-blur border-b px-4 py-3 flex items-center justify-between gap-3">
+        <Brand settings={settings} />
+        <span className="shrink-0 rounded-full bg-orange-100 text-orange-700 text-sm font-semibold px-3 py-1">
+          Table {table}
+        </span>
       </header>
 
-      {flash && <p className="m-4 rounded-lg bg-emerald-50 text-emerald-800 text-sm p-3">{flash}</p>}
-      {error && <p className="m-4 rounded-lg bg-red-50 text-red-700 text-sm p-3">{error}</p>}
+      {flash && (
+        <p className="m-4 rounded-xl bg-emerald-50 text-emerald-800 text-sm p-3 flex items-center gap-2">
+          <Check className="h-4 w-4" /> {flash}
+        </p>
+      )}
+      {error && <p className="m-4 rounded-xl bg-red-50 text-red-700 text-sm p-3">{error}</p>}
 
       {orders.length > 0 && (
         <section className="p-4 space-y-3">
-          <h2 className="font-bold text-lg">Your orders</h2>
+          <h2 className="font-serif text-xl font-bold">Your orders</h2>
           {orders.map((o) => (
-            <div key={o.id} className="bg-white border rounded-xl p-3 space-y-1">
+            <div key={o.id} className="bg-white border rounded-2xl p-3 space-y-2 shadow-sm">
               <div className="flex justify-between items-center">
                 <span className="text-xs text-stone-400">
                   {new Date(o.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                 </span>
-                <span className={`text-xs rounded-full px-2 py-1 ${STATUS_COLOR[o.status]}`}>
-                  {STATUS_LABEL[o.status]}
-                </span>
+                <span className={`text-xs rounded-full px-2 py-1 ${STATUS_COLOR[o.status]}`}>{STATUS_LABEL[o.status]}</span>
               </div>
-              <ul className="text-sm">
+              <ul className="text-sm space-y-0.5">
                 {o.items.map((it, i) => (
-                  <li key={i} className="flex justify-between">
-                    <span>
-                      {it.qty} × {it.name}
-                    </span>
-                    <span>{money(it.qty * it.price)}</span>
+                  <li key={i} className={it.status === "rejected" ? "text-stone-400 line-through" : ""}>
+                    {it.qty} × {it.name}
+                    {it.status === "rejected" && <span className="no-underline ml-2 text-xs text-red-500">(not available)</span>}
                   </li>
                 ))}
               </ul>
+              <Progress status={o.status} />
             </div>
           ))}
-          <p className="text-right font-semibold">Bill so far: {money(total)}</p>
         </section>
       )}
 
-      {categories.map((cat) => (
-        <section key={cat} className="px-4 pt-4">
-          <h2 className="font-bold text-lg mb-2">{cat}</h2>
-          <div className="space-y-2">
-            {menu
-              .filter((m) => m.category === cat)
-              .map((m) => (
-                <div key={m.id} className="bg-white border rounded-xl p-3 flex items-center gap-3">
-                  <div className="flex-1">
-                    <p className="font-medium">{m.name}</p>
-                    {m.description && <p className="text-xs text-stone-500">{m.description}</p>}
-                    <p className="text-sm font-semibold mt-1">{money(m.price)}</p>
-                  </div>
-                  {cart[m.id] ? (
-                    <div className="flex items-center gap-2">
-                      <button onClick={() => setQty(m.id, -1)} className="h-8 w-8 rounded-full border flex items-center justify-center" aria-label="Remove one">
-                        <Minus className="h-4 w-4" />
-                      </button>
-                      <span className="w-5 text-center font-medium">{cart[m.id]}</span>
-                      <button onClick={() => setQty(m.id, 1)} className="h-8 w-8 rounded-full bg-orange-500 text-white flex items-center justify-center" aria-label="Add one">
-                        <Plus className="h-4 w-4" />
-                      </button>
-                    </div>
-                  ) : (
-                    <button onClick={() => setQty(m.id, 1)} className="rounded-full bg-orange-500 text-white px-4 py-1.5 text-sm font-medium">
-                      Add
-                    </button>
-                  )}
-                </div>
-              ))}
-          </div>
-        </section>
-      ))}
-      {menu.length === 0 && <p className="p-4 text-stone-500">The menu is empty right now.</p>}
+      <MenuList menu={menu} qty={cart} onQty={setQty} />
 
-      {cartCount > 0 && (
-        <div className="fixed bottom-0 inset-x-0 bg-white border-t shadow-lg p-4">
-          <div className="max-w-xl mx-auto space-y-2">
+      {count > 0 && !sheet && (
+        <div className="fixed bottom-0 inset-x-0 p-4 bg-gradient-to-t from-white via-white to-transparent">
+          <button
+            onClick={() => setSheet(true)}
+            className="max-w-xl mx-auto w-full rounded-2xl bg-orange-500 text-white py-3.5 font-semibold flex items-center justify-center gap-2 shadow-lg"
+          >
+            <ShoppingBag className="h-5 w-5" /> Review order · {count} item{count > 1 ? "s" : ""}
+          </button>
+        </div>
+      )}
+
+      {sheet && (
+        <div className="fixed inset-0 z-20 bg-black/40 flex items-end" onClick={() => setSheet(false)}>
+          <div className="w-full max-w-xl mx-auto bg-white rounded-t-3xl p-5 space-y-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h2 className="font-serif text-xl font-bold">Your selection</h2>
+              <button onClick={() => setSheet(false)} aria-label="Close"><X className="h-5 w-5" /></button>
+            </div>
+
+            <ul className="divide-y">
+              {lines.map((m) => (
+                <li key={m.id} className="py-2 flex items-center justify-between gap-3">
+                  <span className="font-medium">{m.name}</span>
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => setQty(m.id, -1)} className="h-7 w-7 rounded-full border flex items-center justify-center" aria-label="Less"><Minus className="h-3.5 w-3.5" /></button>
+                    <span className="w-5 text-center font-semibold">{cart[m.id]}</span>
+                    <button onClick={() => setQty(m.id, 1)} className="h-7 w-7 rounded-full bg-orange-500 text-white flex items-center justify-center" aria-label="More"><Plus className="h-3.5 w-3.5" /></button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+
             <input
               value={note}
               onChange={(e) => setNote(e.target.value)}
               maxLength={300}
-              placeholder="Any note for the kitchen? (optional)"
-              className="w-full rounded-lg border px-3 py-2 text-sm"
+              placeholder="Anything we should know? (less spicy, no onion…)"
+              className="w-full rounded-xl border px-3 py-2.5 text-sm"
             />
+
+            <div className="rounded-2xl bg-orange-50 border border-orange-100 p-3 space-y-2">
+              <p className="text-sm font-medium flex items-center gap-2">
+                <Phone className="h-4 w-4 text-orange-600" /> Get a thank-you note on WhatsApp <span className="text-stone-400 font-normal">(optional)</span>
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="given-name" className="rounded-xl border bg-white px-3 py-2.5 text-sm" />
+                <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Mobile number" inputMode="tel" autoComplete="tel" className="rounded-xl border bg-white px-3 py-2.5 text-sm" />
+              </div>
+              <p className="text-[11px] text-stone-500">Only used by {settings.restaurant_name} to say thanks. Never shared. You can skip this.</p>
+            </div>
+
+            {error && <p className="text-sm text-red-600">{error}</p>}
             <button
               onClick={placeOrder}
               disabled={placing}
-              className="w-full rounded-xl bg-orange-500 text-white py-3 font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
+              className="w-full rounded-2xl bg-orange-500 text-white py-3.5 font-semibold disabled:opacity-60"
             >
-              <ShoppingBag className="h-5 w-5" />
-              {placing ? "Sending…" : `Place order · ${cartCount} item${cartCount > 1 ? "s" : ""} · ${money(cartTotal)}`}
+              {placing ? "Sending…" : "Place order"}
             </button>
           </div>
         </div>

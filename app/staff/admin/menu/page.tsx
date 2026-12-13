@@ -1,13 +1,10 @@
-import { requireRole } from "@/lib/auth";
-import StaffHeader from "@/components/staff-header";
+import StaffShell from "@/components/staff-shell";
 import MenuManager from "@/components/menu-manager";
 
-export default async function MenuPage() {
-  const { role, email } = await requireRole(["admin"]);
+export default function Page() {
   return (
-    <>
-      <StaffHeader role={role} email={email} />
+    <StaffShell allow={["admin"]}>
       <MenuManager />
-    </>
+    </StaffShell>
   );
 }
