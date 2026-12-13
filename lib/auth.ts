@@ -8,15 +8,23 @@ export async function requireRole(allowed: Role[]) {
   const userId = data?.claims?.sub;
   if (!userId) redirect("/login");
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role,email,full_name,active")
-    .eq("id", userId)
-    .single();
+  type Profile = { role: string; email: string | null; full_name?: string | null; active?: boolean | null };
+  let profile: Profile | null = null;
+
+  const full = await supabase.from("profiles").select("role,email,full_name,active").eq("id", userId).single();
+  if (!full.error) {
+    profile = full.data as Profile;
+  } else {
+    // Columns from migration_v2.sql may not exist yet: fall back to the basic columns.
+    const basic = await supabase.from("profiles").select("role,email").eq("id", userId).single();
+    if (basic.error) redirect("/login?error=db&msg=" + encodeURIComponent(basic.error.message));
+    profile = basic.data as Profile;
+  }
+
   const role = (profile && profile.active !== false ? profile.role : "none") as Role;
   if (role === "none") redirect("/login?error=no-role");
   if (!allowed.includes(role)) redirect(homeFor(role));
-  return { role, email: profile?.email as string | undefined, name: (profile?.full_name as string | null) ?? undefined, userId };
+  return { role, email: profile?.email ?? undefined, name: profile?.full_name ?? undefined, userId };
 }
 
 export function homeFor(role: Role) {
