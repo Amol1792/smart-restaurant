@@ -90,12 +90,16 @@ export default function CustomerOrder({
     try {
       localStorage.removeItem(sidKey); // next time this page opens (a new scan) it starts a fresh visit
     } catch {}
+    // Remove the secret key from the address bar: a refresh now lands on "please scan the QR code".
+    try {
+      window.history.replaceState(null, "", `/t/${table}`);
+    } catch {}
     setEnded(true);
     setOrders([]);
     setCart({});
     setSheet(false);
     setError(null);
-  }, [sidKey]);
+  }, [sidKey, table]);
 
   const load = useCallback(async () => {
     if (endedRef.current) return;
@@ -211,8 +215,8 @@ export default function CustomerOrder({
                 {o.items.map((it, i) => (
                   <li key={i} className={it.status !== "active" ? "text-stone-400 line-through" : ""}>
                     {it.qty} × {it.name}
-                    {it.status === "rejected" && <span className="no-underline ml-2 text-xs text-red-500">(not available)</span>}
-                    {it.status === "returned" && <span className="no-underline ml-2 text-xs text-red-500">(returned)</span>}
+                    {it.status === "rejected" && <span className="no-underline ml-2 text-xs font-semibold text-red-600">Item removed</span>}
+                    {it.status === "returned" && <span className="no-underline ml-2 text-xs font-semibold text-red-600">Item removed</span>}
                   </li>
                 ))}
               </ul>

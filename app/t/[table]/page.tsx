@@ -1,6 +1,8 @@
 import CustomerOrder from "@/components/customer-order";
 import { createClient } from "@/lib/supabase/server";
 import { getSettings } from "@/lib/settings";
+import Brand from "@/components/brand";
+import { QrCode } from "lucide-react";
 
 export default async function TablePage({
   params,
@@ -14,9 +16,21 @@ export default async function TablePage({
   const tableNumber = Number(table);
 
   if (!Number.isInteger(tableNumber) || tableNumber < 1 || !k) {
+    const settings = await getSettings();
     return (
-      <main className="min-h-screen flex items-center justify-center p-6 text-center">
-        <p className="text-stone-600">Invalid QR code. Please scan the QR code on your table again.</p>
+      <main className="max-w-xl mx-auto min-h-screen">
+        <header className="bg-white border-b px-4 py-3">
+          <Brand settings={settings} />
+        </header>
+        <div className="p-8 text-center space-y-4">
+          <div className="mx-auto h-16 w-16 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center">
+            <QrCode className="h-8 w-8" />
+          </div>
+          <h1 className="font-serif text-2xl font-bold">Please scan the QR code</h1>
+          <p className="text-stone-600">
+            Scan the QR code on your table with your phone camera to see the menu and place an order at {settings.restaurant_name}.
+          </p>
+        </div>
       </main>
     );
   }

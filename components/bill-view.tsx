@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { ArrowLeft, Printer } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { usePolling } from "@/lib/use-polling";
 import { buildBill } from "@/lib/billing";
 import { money } from "@/lib/utils";
 import type { Settings } from "@/lib/types";
@@ -23,20 +24,43 @@ export default function BillView({ sessionId, settings }: { sessionId: string; s
   const [error, setError] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
 
-  useEffect(() => {
-    createClient()
+  const [msg, setMsg] = useState<string | null>(null);
+  const [closing, setClosing] = useState(false);
+
+  const load = useCallback(async () => {
+    const { data, error } = await createClient()
       .from("table_sessions")
       .select("id,table_number,customer_name,opened_at,closed_at,orders(status,order_items(name,price,qty,status))")
       .eq("id", sessionId)
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (error) setError(error.message);
-        else if (!data) setError("Bill not found");
-        else setS(data as unknown as Session);
-      });
+      .maybeSingle();
+    if (error) setError(error.message);
+    else if (!data) setError("Bill not found");
+    else {
+      setError(null);
+      setS(data as unknown as Session);
+    }
   }, [sessionId]);
+  // keep the preview fresh while the table is still open
+  usePolling(load, 8000);
 
-  if (error) return <p className="p-6 text-red-700">{error}</p>;
+  async function closeBill() {
+    if (!s) return;
+    const unserved = s.orders.filter((o) => ["pending", "approved", "preparing", "ready"].includes(o.status)).length;
+    const total = buildBill(s.orders, settings.tax_percent).total;
+    let force = false;
+    if (unserved > 0) {
+      if (!confirm(`${unserved} order(s) are not served yet. Close the bill anyway?`)) return;
+      force = true;
+    } else if (!confirm(`Bill for Table ${s.table_number}: ${money(total)}. Mark as paid and reset the table?`)) return;
+    setClosing(true);
+    const { error } = await createClient().rpc("close_table_bill", { p_table: s.table_number, p_force: force });
+    setClosing(false);
+    if (error) return setError(error.message);
+    setMsg(`Bill closed. Table ${s.table_number} is free for the next customer.`);
+    await load();
+  }
+
+  if (!s && error) return <p className="p-6 text-red-700">{error}</p>;
   if (!s) return <p className="p-6 text-stone-500">Loading bill…</p>;
 
   const bill = buildBill(s.orders, settings.tax_percent);
@@ -52,10 +76,15 @@ export default function BillView({ sessionId, settings }: { sessionId: string; s
           <Printer className="h-4 w-4" /> Print bill
         </button>
       </div>
+      {error && <p className="rounded-xl bg-red-50 text-red-700 text-sm p-3 print:hidden">{error}</p>}
+      {msg && <p className="rounded-xl bg-emerald-50 text-emerald-800 text-sm p-3 print:hidden">{msg}</p>}
       {!s.closed_at && (
-        <p className="rounded-xl bg-amber-50 text-amber-800 text-sm p-3 print:hidden">
-          Preview only — the table is still open, so this bill may change.
-        </p>
+        <div className="rounded-xl bg-amber-50 text-amber-900 text-sm p-3 space-y-2 print:hidden">
+          <p>Preview — the table is still open, so this bill may change.</p>
+          <button onClick={closeBill} disabled={closing} className="w-full rounded-xl bg-orange-500 text-white py-2.5 font-semibold disabled:opacity-60">
+            {closing ? "Closing…" : "Close bill & reset table"}
+          </button>
+        </div>
       )}
 
       <div className="bg-white border rounded-2xl p-6 space-y-4 print:border-0 print:p-0 print:shadow-none">
