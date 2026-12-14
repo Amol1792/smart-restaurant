@@ -94,6 +94,7 @@ export default function MenuManager() {
             <div className="space-y-2">
               <FoodImage src={draft.image_url} alt={draft.name} className="h-28 w-28 rounded-xl" />
               <input type="file" accept="image/*" className="block text-xs w-28" onChange={(e) => pick(e.target.files?.[0])} />
+              <p className="text-[11px] text-stone-500 w-28">Any size is fine. It is cropped to a square automatically.</p>
               {draft.image_url && (
                 <button onClick={() => setDraft({ ...draft, image_url: null })} className="text-xs text-red-600 underline">Remove picture</button>
               )}

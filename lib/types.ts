@@ -1,6 +1,6 @@
 import type { OrderStatus } from "@/lib/utils";
 
-export type ItemStatus = "active" | "reject_requested" | "rejected";
+export type ItemStatus = "active" | "reject_requested" | "rejected" | "returned";
 
 export type MenuItem = {
   id: string;

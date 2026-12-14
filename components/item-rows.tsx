@@ -19,6 +19,11 @@ export function useItemActions(reload: () => Promise<void>, setError: (m: string
       if (reason === null) return;
       return call(it.id, "rejected", reason);
     },
+    adminReturn: (it: OrderItem) => {
+      const reason = window.prompt(`Return "${it.name}" (already served)? It will be removed from the bill. Reason (optional):`, "");
+      if (reason === null) return;
+      return call(it.id, "returned", reason);
+    },
     restore: (it: OrderItem) => call(it.id, "active"),
     kitchenRequest: (it: OrderItem) => {
       const reason = window.prompt(`Why can't you make "${it.name}"? (e.g. out of stock)`);
@@ -41,20 +46,30 @@ export default function ItemRows({
   orderStatus: OrderStatus;
   actions: ReturnType<typeof useItemActions>;
 }) {
-  const visible = mode === "admin" ? items : items.filter((i) => i.status !== "rejected");
+  const visible = mode === "admin" ? items : items.filter((i) => i.status !== "rejected" && i.status !== "returned");
   const btn = "text-xs rounded px-2 py-1";
   return (
     <ul className="text-sm space-y-1.5">
       {visible.map((it) => (
         <li key={it.id} className="space-y-1">
           <div className="flex items-center justify-between gap-2">
-            <span className={it.status === "rejected" ? "line-through text-stone-400" : ""}>
+            <span className={it.status === "rejected" || it.status === "returned" ? "line-through text-stone-400" : ""}>
               {it.name} <span className="font-semibold">× {it.qty}</span>
             </span>
             <span className="flex items-center gap-1">
               {mode === "admin" && it.status === "active" && LIVE.includes(orderStatus) && (
                 <button onClick={() => actions.adminReject(it)} className={`${btn} bg-red-50 text-red-700 hover:bg-red-100`}>
                   Reject item
+                </button>
+              )}
+              {mode === "admin" && it.status === "active" && orderStatus === "served" && (
+                <button onClick={() => actions.adminReturn(it)} className={`${btn} bg-red-50 text-red-700 hover:bg-red-100`}>
+                  Return item
+                </button>
+              )}
+              {mode === "admin" && it.status === "returned" && (
+                <button onClick={() => actions.restore(it)} className={`${btn} bg-stone-100 hover:bg-stone-200`}>
+                  Undo return
                 </button>
               )}
               {mode === "admin" && it.status === "rejected" && (
@@ -90,8 +105,11 @@ export default function ItemRows({
               )}
             </div>
           )}
-          {it.status === "rejected" && it.reject_reason && mode === "admin" && (
-            <p className="text-xs text-stone-400">Rejected: {it.reject_reason}</p>
+          {(it.status === "rejected" || it.status === "returned") && mode === "admin" && (
+            <p className="text-xs text-stone-400">
+              {it.status === "returned" ? "Returned (not billed)" : "Rejected"}
+              {it.reject_reason ? `: ${it.reject_reason}` : ""}
+            </p>
           )}
         </li>
       ))}

@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Check, Minus, Phone, Plus, ShoppingBag, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, Heart, Minus, Phone, Plus, ShoppingBag, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { usePolling } from "@/lib/use-polling";
 import { STATUS_COLOR, STATUS_LABEL, type OrderStatus } from "@/lib/utils";
@@ -13,7 +13,7 @@ type MyOrder = {
   id: string;
   status: OrderStatus;
   created_at: string;
-  items: { name: string; qty: number; status: "active" | "rejected" }[];
+  items: { name: string; qty: number; status: "active" | "rejected" | "returned" }[];
 };
 
 const STEPS: { key: OrderStatus[]; label: string }[] = [
@@ -69,6 +69,11 @@ export default function CustomerOrder({
   const [error, setError] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
+  // "ended" = the bill for this visit was paid. The phone must scan the QR again to order.
+  const [ended, setEnded] = useState(false);
+  const sidRef = useRef<string | null>(null); // which visit (table session) this phone belongs to
+  const endedRef = useRef(false);
+  const sidKey = `sr_sid_${table}`;
 
   // remember name/phone on this phone so re-orders need no typing
   useEffect(() => {
@@ -76,13 +81,39 @@ export default function CustomerOrder({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setName(readSaved("sr_name"));
     setPhone(readSaved("sr_phone"));
-  }, []);
+    sidRef.current = readSaved(sidKey) || null;
+  }, [sidKey]);
+
+  const endVisit = useCallback(() => {
+    endedRef.current = true;
+    sidRef.current = null;
+    try {
+      localStorage.removeItem(sidKey); // next time this page opens (a new scan) it starts a fresh visit
+    } catch {}
+    setEnded(true);
+    setOrders([]);
+    setCart({});
+    setSheet(false);
+    setError(null);
+  }, [sidKey]);
 
   const load = useCallback(async () => {
-    const { data, error } = await createClient().rpc("get_table_orders", { p_table: table, p_token: token });
+    if (endedRef.current) return;
+    const { data, error } = await createClient().rpc("get_table_orders", {
+      p_table: table,
+      p_token: token,
+      p_session: sidRef.current,
+    });
     if (error) return setError(error.message);
+    if (data.closed) return endVisit();
+    if (data.session_id && data.session_id !== sidRef.current) {
+      sidRef.current = data.session_id;
+      try {
+        localStorage.setItem(sidKey, data.session_id);
+      } catch {}
+    }
     setOrders(data.orders ?? []);
-  }, [table, token]);
+  }, [table, token, sidKey, endVisit]);
 
   usePolling(load, 5000);
 
@@ -108,9 +139,13 @@ export default function CustomerOrder({
       p_note: note,
       p_phone: phone,
       p_name: name,
+      p_session: sidRef.current,
     });
     setPlacing(false);
-    if (error) return setError(error.message);
+    if (error) {
+      if (error.message.includes("VISIT_ENDED")) return endVisit();
+      return setError(error.message);
+    }
     try {
       localStorage.setItem("sr_name", name);
       localStorage.setItem("sr_phone", phone);
@@ -121,6 +156,28 @@ export default function CustomerOrder({
     setFlash("Order sent! We'll confirm it in a moment.");
     setTimeout(() => setFlash(null), 6000);
     load();
+  }
+
+  if (ended) {
+    return (
+      <main className="max-w-xl mx-auto min-h-screen">
+        <header className="bg-white border-b px-4 py-3">
+          <Brand settings={settings} />
+        </header>
+        <div className="p-8 text-center space-y-4">
+          <div className="mx-auto h-16 w-16 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center">
+            <Heart className="h-8 w-8" />
+          </div>
+          <h1 className="font-serif text-3xl font-bold">Thank you for visiting!</h1>
+          <p className="text-stone-600">
+            We hope you enjoyed your meal at {settings.restaurant_name}. Visit again soon 🙏
+          </p>
+          <p className="text-sm text-stone-500 rounded-xl bg-stone-100 p-3">
+            Want to order something else? Please scan the QR code on your table again.
+          </p>
+        </div>
+      </main>
+    );
   }
 
   return (
@@ -152,9 +209,10 @@ export default function CustomerOrder({
               </div>
               <ul className="text-sm space-y-0.5">
                 {o.items.map((it, i) => (
-                  <li key={i} className={it.status === "rejected" ? "text-stone-400 line-through" : ""}>
+                  <li key={i} className={it.status !== "active" ? "text-stone-400 line-through" : ""}>
                     {it.qty} × {it.name}
                     {it.status === "rejected" && <span className="no-underline ml-2 text-xs text-red-500">(not available)</span>}
+                    {it.status === "returned" && <span className="no-underline ml-2 text-xs text-red-500">(returned)</span>}
                   </li>
                 ))}
               </ul>

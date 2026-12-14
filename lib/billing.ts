@@ -4,13 +4,13 @@ export type BillLine = { name: string; price: number; qty: number };
 
 type MinOrder = Pick<OrderRow, "status"> & { order_items: { name: string; price: number; qty: number; status: string }[] };
 
-// Rejected orders and rejected items are never billed.
+// Rejected orders, rejected items and returned items are never billed.
 export function buildBill(orders: MinOrder[], taxPercent: number) {
   const map = new Map<string, BillLine>();
   for (const o of orders) {
     if (o.status === "rejected") continue;
     for (const it of o.order_items) {
-      if (it.status === "rejected") continue;
+      if (it.status === "rejected" || it.status === "returned") continue;
       const key = `${it.name}|${it.price}`;
       const cur = map.get(key);
       if (cur) cur.qty += it.qty;

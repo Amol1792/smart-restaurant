@@ -1,13 +1,22 @@
 import { createClient } from "@/lib/supabase/client";
 
-// Shrinks a photo in the browser (max 900px, JPEG) so uploads are fast and storage stays small.
-async function shrink(file: File, maxDim = 900): Promise<Blob> {
+// Every uploaded picture is centre-cropped and resized to the same fixed size,
+// whatever the original shape or resolution, so the menu always looks tidy.
+export const IMAGE_SIZE = { items: 800, logo: 400 } as const; // square, in pixels
+
+async function fitSquare(file: File, size: number): Promise<Blob> {
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+  const side = Math.min(bitmap.width, bitmap.height); // biggest centred square
+  const sx = (bitmap.width - side) / 2;
+  const sy = (bitmap.height - side) / 2;
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#fff"; // transparent PNGs get a white background
+  ctx.fillRect(0, 0, size, size);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, size, size);
   return await new Promise((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Could not read image"))), "image/jpeg", 0.85),
   );
@@ -15,7 +24,7 @@ async function shrink(file: File, maxDim = 900): Promise<Blob> {
 
 export async function uploadImage(file: File, folder: "items" | "logo"): Promise<string> {
   if (!file.type.startsWith("image/")) throw new Error("Please choose an image file");
-  const blob = await shrink(file);
+  const blob = await fitSquare(file, IMAGE_SIZE[folder]);
   const supabase = createClient();
   const path = `${folder}/${crypto.randomUUID()}.jpg`;
   const { error } = await supabase.storage.from("menu-images").upload(path, blob, { contentType: "image/jpeg" });
